@@ -5,9 +5,10 @@ using LinearAlgebra
 
 
 include("./functions/realbeam.jl")
+include("./functions/harmonicbeam.jl")
 # Write your package code here.
-export hello
+export gaussian_beam,elliptical_beam
+export gaussian_harmonic
 
-hello(name::AbstractString="world") = "Hello, $name!"
 end
 

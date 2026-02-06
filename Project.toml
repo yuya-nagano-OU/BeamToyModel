@@ -3,6 +3,10 @@ uuid = "6e1888f1-bf85-4821-8d86-61adea211192"
 authors = ["Yuya Nagano"]
 version = "1.0.0-DEV"
 
+[deps]
+Healpix = "9f4e344d-96bc-545a-84a3-ae6b9e1b672b"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+
 [compat]
 julia = "1.10"
 

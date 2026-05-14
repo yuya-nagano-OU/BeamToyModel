@@ -16,12 +16,40 @@ function gaussian_beam(nside, fwhm)
         Q[i] = result .* cos.(2 .* phi)
         U[i] = -result .* sin.(2 .* phi)
     end
-    # ※ordering=:NEST を選ぶなら pix2angNest を使う方が筋が良い（下に補足）
+    # Use pix2angNest instead if the map ordering is changed to NESTED.
     mI = HealpixMap{Float64, RingOrder}(I)
     mQ = HealpixMap{Float64, RingOrder}(Q)
     mU = HealpixMap{Float64, RingOrder}(U)
 
     return (I=mI, Q=mQ, U=mU, sigma=sigma)
+end
+
+function offset_gaussian_beam(nside, fwhm, θc, φc)
+    res = Resolution(nside)
+    sigma = fwhm / (2 * sqrt(2 * log(2)))
+    npix = nside2npix(nside)
+    pixs = collect(1:npix)
+    I = Vector{Float64}(undef, npix)
+    Q = Vector{Float64}(undef, npix)
+    U = Vector{Float64}(undef, npix)
+    for i in eachindex(pixs)
+        theta, phi = pix2angRing(res, i) # 1-indexed
+        gamma = angular_distance(theta, phi, θc, φc)
+        result = 1 / (2 * pi * sigma^2) * exp(-(gamma^2 / (2 * sigma^2)))
+        I[i] = result
+        Q[i] = result * cos(2 * phi)
+        U[i] = -result * sin(2 * phi)
+    end
+    mI = HealpixMap{Float64, RingOrder}(I)
+    mQ = HealpixMap{Float64, RingOrder}(Q)
+    mU = HealpixMap{Float64, RingOrder}(U)
+
+    return (I=mI, Q=mQ, U=mU, sigma=sigma)
+end
+
+function angular_distance(θ1, φ1, θ2, φ2)
+    cosγ = sin(θ1) * sin(θ2) * cos(φ1 - φ2) + cos(θ1) * cos(θ2)
+    return acos(clamp(cosγ, -1, 1))
 end
 
 function elliptical_beam(nside, fwhm, q)
@@ -42,10 +70,63 @@ function elliptical_beam(nside, fwhm, q)
         Q[i] = result .* cos.(2 .* phi)
         U[i] = -result .* sin.(2 .* phi)
     end
-    # ※ordering=:NEST を選ぶなら pix2angNest を使う方が筋が良い（下に補足）
+    # Use pix2angNest instead if the map ordering is changed to NESTED.
     mI = HealpixMap{Float64, RingOrder}(I)
     mQ = HealpixMap{Float64, RingOrder}(Q)
     mU = HealpixMap{Float64, RingOrder}(U)
 
     return (I=mI, Q=mQ, U=mU, sigma=sigma)
+end
+
+
+function ring_sidelobe_normalize(nside, fwhm, θ0)
+    # Compute the Gaussian standard deviation.
+    res = Resolution(nside)
+    sigma = fwhm / (2 * sqrt(2 * log(2)))
+    npix = nside2npix(nside)  # Total number of HEALPix pixels.
+    I = Vector{Float64}(undef, npix)
+    Q = Vector{Float64}(undef, npix)
+    U = Vector{Float64}(undef, npix)
+    # Pixel indices.
+    pixs = collect(1:npix)  # Equivalent to Python's `np.linspace(0, npix-1, npix)`.
+    # Evaluate the Gaussian profile.
+    for i in eachindex(pixs)
+        theta, phi = pix2angRing(res, i)
+        result = (1 / (2 * pi*sqrt(2pi)* sin(θ0)* sigma)) * exp.(-(theta .- θ0).^2 / (2 * sigma^2))
+        # Compute the Q and U components.
+        I[i] = result
+        Q[i] = result .* cos.(2 .* phi)
+        U[i] = -result .* sin.(2 .* phi)
+    end
+    mI = HealpixMap{Float64, RingOrder}(I)
+    mQ = HealpixMap{Float64, RingOrder}(Q)
+    mU = HealpixMap{Float64, RingOrder}(U)
+
+    return (I=mI, Q=mQ, U=mU)
+end
+
+function ring_sidelobe(nside, fwhm, θ0)
+    # Compute the Gaussian standard deviation.
+    res = Resolution(nside)
+    sigma = fwhm / (2 * sqrt(2 * log(2)))
+    npix = nside2npix(nside)  # Total number of HEALPix pixels.
+    I = Vector{Float64}(undef, npix)
+    Q = Vector{Float64}(undef, npix)
+    U = Vector{Float64}(undef, npix)
+    # Pixel indices.
+    pixs = collect(1:npix)  # Equivalent to Python's `np.linspace(0, npix-1, npix)`.
+    # Evaluate the Gaussian profile.
+    for i in eachindex(pixs)
+        theta, phi = pix2angRing(res, i)
+        result = (1 / (2 * pi * sigma^2)) * exp.(-(theta .- θ0).^2 / (2 * sigma^2))
+        # Compute the Q and U components.
+        I[i] = result
+        Q[i] = result .* cos.(2 .* phi)
+        U[i] = -result .* sin.(2 .* phi)
+    end
+    mI = HealpixMap{Float64, RingOrder}(I)
+    mQ = HealpixMap{Float64, RingOrder}(Q)
+    mU = HealpixMap{Float64, RingOrder}(U)
+
+    return (I=mI, Q=mQ, U=mU)
 end

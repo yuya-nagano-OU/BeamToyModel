@@ -63,7 +63,9 @@ function elliptical_beam(nside, fwhm, q)
     U = Vector{Float64}(undef, npix)
     for i in eachindex(pixs)
         theta, phi = pix2angRing(res, i) # 1-indexed
-        result = 1 / (2 * pi * sigma^2 * q^2) .* exp.(
+        # Widths are σ_x = q σ (along φ = 0) and σ_y = σ (along φ = π/2),
+        # so the flat-sky normalization is 1 / (2π σ_x σ_y) = 1 / (2π σ^2 q).
+        result = 1 / (2 * pi * sigma^2 * q) .* exp.(
         -(cos.(phi).^2 .+ q^2 .* sin.(phi).^2) .* (theta.^2 ./ (2 * sigma^2 * q^2))
     )
         I[i] = result

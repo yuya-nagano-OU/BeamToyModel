@@ -59,6 +59,67 @@ using Test
         @test sum(ring_norm.I.pixels) * 4π / nside2npix(nside) ≈ 1 rtol = 2e-3
     end
 
+    @testset "beaded ring sidelobe" begin
+        nside = 64
+        fwhm = deg2rad(5.0)
+        θ0 = deg2rad(30.0)
+        nbead = 6
+        b = beaded_ring_sidelobe(nside, fwhm, θ0, nbead)
+
+        # 全天積分が 1
+        @test sum(b.I.pixels) * 4π / nside2npix(nside) ≈ 1 rtol = 2e-3
+
+        # 強度の b_lm は m が nbead の倍数のときだけ値を持つ
+        lmax = 3nside - 1
+        blmT = map2alm(b.I; lmax=lmax, niter=3)
+        blm_on = Float64[]
+        blm_off = Float64[]
+        for m in 0:lmax
+            for l in m:lmax
+                if m % nbead == 0
+                    push!(blm_on, abs(blmT.alm[almIndex(blmT, l, m)]))
+                else
+                    push!(blm_off, abs(blmT.alm[almIndex(blmT, l, m)]))
+                end
+            end
+        end
+        @test maximum(blm_off) < 1e-6 * maximum(blm_on)
+    end
+
+    @testset "concentric ring sidelobe" begin
+        nside = 128
+        fwhm = deg2rad(2.0)
+        θs = deg2rad.([20.0, 30.0, 40.0])
+        weights = [1.0, 0.5, 0.25]
+        c = concentric_ring_sidelobe(nside, fwhm, θs, weights)
+        res = Resolution(nside)
+        npix = nside2npix(nside)
+
+        # 全天積分が 1
+        @test sum(c.I.pixels) * 4π / npix ≈ 1 rtol = 2e-3
+
+        # 各リングのまわり (±5°) のパワーが weights の割合になる
+        power = zeros(length(θs))
+        for i in 1:npix
+            theta, phi = pix2angRing(res, i)
+            for k in eachindex(θs)
+                if abs(theta - θs[k]) < deg2rad(5.0)
+                    power[k] += c.I.pixels[i] * 4π / npix
+                end
+            end
+        end
+        @test power ≈ weights ./ sum(weights) rtol = 5e-3
+    end
+
+    @testset "spillover sidelobe" begin
+        nside = 64
+        fwhm = deg2rad(60.0)  # flat-sky のガウシアンでは規格化がずれる幅
+        s = spillover_sidelobe(nside, fwhm, deg2rad(120.0), deg2rad(30.0))
+
+        # 全天積分が 1
+        @test sum(s.I.pixels) * 4π / nside2npix(nside) ≈ 1 rtol = 1e-3
+    end
+
     @testset "harmonic vs real-space Gaussian beam" begin
         nside = 64
         fwhm = deg2rad(10.0)  # σ² が大きいので exp(±2σ²) の違いが見える

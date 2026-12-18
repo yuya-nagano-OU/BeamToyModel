@@ -82,6 +82,12 @@ function apply_baffle(result, theta, θbaffle, σbaffle, baffle_floor)
     # 強度 baffle_floor (マップと同じ単位の絶対値) まで落ちていく。
     # もともと baffle_floor 以下の部分 (0 だったところなど) は持ち上げない。
     # θbaffle が nothing のときは何もしない。
+    #
+    # result * g + (1 - g) * min(result, baffle_floor) の min を
+    # 滑らかな min (result * baffle_floor / (result + baffle_floor)) に置き換えている。
+    # min のままだと result = baffle_floor の等高線で傾きが折れ、b_lm が高い l まで残る。
+    # 滑らかな min は min 以下なので、値を持ち上げることはない。
+    # その代わり result ≈ baffle_floor の付近は min より小さくなる (result = baffle_floor で約半分)。
     if θbaffle === nothing
         return result
     end
@@ -89,11 +95,61 @@ function apply_baffle(result, theta, θbaffle, σbaffle, baffle_floor)
     if theta <= θbaffle
         return result
     end
-    if result <= baffle_floor
+    if result <= 0
         return result
     end
     g = exp(-(theta - θbaffle)^2 / (2 * σbaffle^2))
-    return baffle_floor + (result - baffle_floor) * g
+    smooth_min = result * baffle_floor / (result + baffle_floor)
+    return result * g + (1 - g) * smooth_min
+end
+
+function combine_beams(beams, weights; θbaffle=nothing, σbaffle=nothing, baffle_floor=1e-12)
+    # 複数のビーム (主ビーム + サイドローブなど) を重み weights で足し合わせ、
+    # その後でフォアバッフルを一度だけかける。
+    # 各ビームはバッフルなしで作っておくこと。成分ごとにかけてから足すと、
+    # 重みの分だけフロアの値がずれる (f 倍したサイドローブのフロアは f * baffle_floor になる)。
+    # 全体は sum(weights) で割る。weights = [1 - f, f] なら主ビームのパワーが 1 - f、
+    # サイドローブのパワーが f になる。
+    # Q, U は I と同じ割合で減衰させる (偏光度を保つ)。
+    @assert length(beams) == length(weights)
+    nside = beams[1].I.resolution.nside
+    res = Resolution(nside)
+    npix = nside2npix(nside)
+    pixs = collect(1:npix)
+    I = Vector{Float64}(undef, npix)
+    Q = Vector{Float64}(undef, npix)
+    U = Vector{Float64}(undef, npix)
+    wsum = sum(weights)
+    for k in eachindex(beams)
+        @assert beams[k].I.resolution.nside == nside "nside をそろえてください"
+    end
+    for i in eachindex(pixs)
+        theta, phi = pix2angRing(res, i)
+        result = 0.0
+        resultQ = 0.0
+        resultU = 0.0
+        for k in eachindex(beams)
+            result += weights[k] * beams[k].I[i]
+            resultQ += weights[k] * beams[k].Q[i]
+            resultU += weights[k] * beams[k].U[i]
+        end
+        result = result / wsum
+        resultQ = resultQ / wsum
+        resultU = resultU / wsum
+        baffled = apply_baffle(result, theta, θbaffle, σbaffle, baffle_floor)
+        ratio = 1.0
+        if result > 0
+            ratio = baffled / result
+        end
+        I[i] = baffled
+        Q[i] = ratio * resultQ
+        U[i] = ratio * resultU
+    end
+    mI = HealpixMap{Float64, RingOrder}(I)
+    mQ = HealpixMap{Float64, RingOrder}(Q)
+    mU = HealpixMap{Float64, RingOrder}(U)
+
+    return (I=mI, Q=mQ, U=mU)
 end
 
 function elliptical_beam(nside, fwhm, q; θbaffle=nothing, σbaffle=nothing, baffle_floor=1e-12)

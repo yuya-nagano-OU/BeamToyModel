@@ -206,6 +206,7 @@ using Test
         @test apply_baffle(5.0, θbaffle + 10σbaffle, θbaffle, σbaffle, baffle_floor) ≈ baffle_floor rtol = 1e-6
         # もともと baffle_floor 以下の部分は持ち上げない
         @test apply_baffle(0.0, θbaffle + 10σbaffle, θbaffle, σbaffle, baffle_floor) == 0.0
+        @test apply_baffle(1e-14, θbaffle + 10σbaffle, θbaffle, σbaffle, baffle_floor) <= 1e-14
         # θbaffle が nothing なら何もしない
         @test apply_baffle(5.0, pi, nothing, nothing, baffle_floor) == 5.0
 
@@ -235,6 +236,23 @@ using Test
             expected = apply_baffle.(nobaffle.I.pixels, thetas, θbaffle, σbaffle, baffle_floor)
             @test withbaffle.I.pixels ≈ expected
         end
+
+        # 主ビームとサイドローブを足してからバッフルを一度だけかける
+        f = 0.01
+        main = gaussian_beam(nside, fwhm)
+        side = spillover_sidelobe(nside, deg2rad(40.0), deg2rad(60.0), 0.0; pol_angle=deg2rad(30.0))
+        nobaffle = combine_beams([main, side], [1 - f, f])
+        withbaffle = combine_beams([main, side], [1 - f, f]; baffle...)
+        P_main = complex.(main.Q.pixels, main.U.pixels)
+        P_side = complex.(side.Q.pixels, side.U.pixels)
+        P_nobaffle = complex.(nobaffle.Q.pixels, nobaffle.U.pixels)
+        P_withbaffle = complex.(withbaffle.Q.pixels, withbaffle.U.pixels)
+        @test P_nobaffle ≈ (1 - f) .* P_main .+ f .* P_side
+        # フロアは成分ごとではなくビーム全体に対して決まる (遠方で f * baffle_floor にならない)。
+        # 遠方の小さい値まで見るため、配列全体ではなくピクセルごとに比べる
+        @test all(isapprox.(withbaffle.I.pixels, apply_baffle.(nobaffle.I.pixels, thetas, θbaffle, σbaffle, baffle_floor)))
+        # Q, U は I と同じ割合で減衰する
+        @test P_withbaffle ≈ P_nobaffle .* withbaffle.I.pixels ./ nobaffle.I.pixels
     end
 
     @testset "harmonic vs real-space Gaussian beam" begin
